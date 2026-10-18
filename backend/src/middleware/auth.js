@@ -6,7 +6,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 import { AUDIT_EVENTS, getClientIp, getUserAgent, logSecurityEvent, throttleAudit } from '../security/audit.js'
-import { isAdminRole } from './rbac.js'
+import { ROLES, isAdminRole, normalizeRole, roleLabel } from '../security/roles.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -239,8 +239,11 @@ export async function authMiddleware(c, next) {
   }
 
   // 3. Contexto de autorización (RF-11 RBAC + RNF-12 alcance por zona)
+  // El rol del token puede estar desactualizado o manipulado, así que si la
+  // base de datos entregó el rol real, ese es el que prevalece. Se normaliza a
+  // uno de los tres roles del sistema (ver security/roles.js).
   const metaRole = payload.user_metadata?.role || payload.raw_user_meta_data?.role || payload.role
-  const role = isAdminRole(realTimeRole) ? 'admin' : (isAdminRole(metaRole) ? 'admin' : 'representante')
+  const role = normalizeRole(realTimeRole || metaRole)
   const zone = realTimeZone || payload.user_metadata?.zona_comercial || payload.raw_user_meta_data?.zona_comercial || null
 
   c.set('authz', {
@@ -250,9 +253,10 @@ export async function authMiddleware(c, next) {
     zone: zone ? String(zone).trim().toUpperCase() : null
   })
 
-  // RNF-12: un representante sin zona asignada no tiene restricción de alcance.
-  // Se deja constancia del evento (una sola vez por sesión) para su remediación.
-  if (role !== 'admin' && !zone && throttleAudit(`scope-unassigned:${payload.sub}`, 1, 60 * 60 * 1000)) {
+  // RNF-12: se deja constancia (una sola vez por sesión) de los perfiles que
+  // dependen de una zona comercial y no la tienen asignada, para su remediación.
+  const zoneDependent = role === ROLES.VENDEDOR || role === ROLES.ADMIN_FRANQUICIA
+  if (zoneDependent && !zone && throttleAudit(`scope-unassigned:${payload.sub}`, 1, 60 * 60 * 1000)) {
     await logSecurityEvent({
       eventType: AUDIT_EVENTS.ZONE_SCOPE_UNASSIGNED,
       severity: 'warning',
@@ -263,7 +267,10 @@ export async function authMiddleware(c, next) {
       resource: c.req.path,
       details: {
         impacto: 'sin_zona_comercial_asignada',
-        accion: 'el representante consulta historiales de todas las zonas hasta que un administrador asigne zona_comercial'
+        rol: roleLabel(role),
+        accion: role === ROLES.ADMIN_FRANQUICIA
+          ? 'un Admin Franquicia sin zona no puede gestionar ningún usuario hasta que se le asigne una'
+          : 'el vendedor consulta historiales de todas las zonas hasta que un administrador asigne zona_comercial'
       }
     })
   }

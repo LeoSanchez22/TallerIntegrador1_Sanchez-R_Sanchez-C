@@ -119,9 +119,6 @@ export default function ForecastingPage() {
             <TrendingUp className="w-7 h-7 text-sophia-blue dark:text-sophia-blue-400" />
             <span>Predicción de Demanda Oftálmica</span>
           </h1>
-          <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-1 max-w-2xl">
-            Proyecciones de volumen y abastecimiento basadas en el modelo recurrente <code className="font-mono text-neutral-800 dark:text-neutral-200">Attention-GRU</code> y curvas de tendencia histórica.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

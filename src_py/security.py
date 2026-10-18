@@ -168,8 +168,58 @@ def extract_role_from_jwt(request) -> str | None:
     return sanitize_text(role, 40).lower() or None
 
 
+# ---------------------------------------------------------------------------
+# 3.b RBAC · Modelo de roles (espejo de backend/src/security/roles.js)
+# ---------------------------------------------------------------------------
+#   • admin_general     → acceso total.
+#   • admin_franquicia  → gestión acotada a su zona comercial.
+#   • vendedor          → solo consulta.
+#
+# Los valores heredados se normalizan con MÍNIMO PRIVILEGIO: 'admin' conserva
+# su condición de administrador y cualquier otro valor cae en 'vendedor', de
+# modo que una migración pendiente nunca eleva permisos.
+ROLE_ADMIN_GENERAL = "admin_general"
+ROLE_ADMIN_FRANQUICIA = "admin_franquicia"
+ROLE_VENDEDOR = "vendedor"
+
+_ROLE_ALIASES = {
+    "admin": ROLE_ADMIN_GENERAL,
+    "admin general": ROLE_ADMIN_GENERAL,
+    "admin-general": ROLE_ADMIN_GENERAL,
+    "admin_general": ROLE_ADMIN_GENERAL,
+    "adm_general": ROLE_ADMIN_GENERAL,
+    "general": ROLE_ADMIN_GENERAL,
+    "admin franquicia": ROLE_ADMIN_FRANQUICIA,
+    "admin-franquicia": ROLE_ADMIN_FRANQUICIA,
+    "admin_franquicia": ROLE_ADMIN_FRANQUICIA,
+    "adm_franquicia": ROLE_ADMIN_FRANQUICIA,
+    "franquicia": ROLE_ADMIN_FRANQUICIA,
+    "vendedor": ROLE_VENDEDOR,
+    "vendedora": ROLE_VENDEDOR,
+    "representante": ROLE_VENDEDOR,
+    "sales-manager": ROLE_VENDEDOR,
+    "sales_manager": ROLE_VENDEDOR,
+    "data-analyst": ROLE_VENDEDOR,
+    "data_analyst": ROLE_VENDEDOR,
+}
+
+
+def normalize_role(raw) -> str:
+    """Normaliza cualquier rol al modelo de tres perfiles (mínimo privilegio)."""
+    key = sanitize_text(raw, 40).strip().lower()
+    if not key:
+        return ROLE_VENDEDOR
+    return _ROLE_ALIASES.get(key, ROLE_VENDEDOR)
+
+
+def is_general_admin(request) -> bool:
+    """¿El solicitante es Admin General? (único perfil con alcance global)."""
+    return normalize_role(extract_role_from_jwt(request)) == ROLE_ADMIN_GENERAL
+
+
 def is_admin(request) -> bool:
-    return extract_role_from_jwt(request) == "admin"
+    """Admin General y Admin Franquicia son administradores a efectos de escritura."""
+    return normalize_role(extract_role_from_jwt(request)) in (ROLE_ADMIN_GENERAL, ROLE_ADMIN_FRANQUICIA)
 
 
 # ---------------------------------------------------------------------------

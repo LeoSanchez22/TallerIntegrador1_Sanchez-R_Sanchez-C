@@ -233,15 +233,11 @@ export default function ClientsManagementPage() {
             <span className="px-2.5 py-0.5 rounded-full bg-sophia-blue/10 text-sophia-blue dark:text-sophia-blue-300 text-[10px] font-black uppercase tracking-wider border border-sophia-blue/20">
               Cartera & Tablas Relacionales
             </span>
-            <span className="text-neutral-400 text-xs font-medium">PostgreSQL / Supabase</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-neutral-900 dark:text-white tracking-tight flex items-center gap-3">
             <Building2 className="w-7 h-7 text-sophia-blue dark:text-sophia-blue-400" />
             <span>Gestión de Clientes & Instituciones</span>
           </h1>
-          <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-1 max-w-2xl">
-            Monitorea el consumo histórico en <code className="font-mono text-neutral-800 dark:text-neutral-200">ventas_detalle</code>, <code className="font-mono text-neutral-800 dark:text-neutral-200">ventas_base</code> y administra las secuencias para los modelos de Deep Learning.
-          </p>
         </div>
 
         <div className="flex items-center gap-3">

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchWithAuth } from '../../../lib/apiClient'
 import { supabase } from '../../../lib/supabase'
+import { isAdminGeneral } from '../../../lib/roles'
 import {
   ShieldAlert,
   ShieldCheck,
@@ -158,8 +159,10 @@ export default function AuditPage() {
         const { data: { session } } = await supabase.auth.getSession()
         if (!mounted) return
         const role = session?.user?.user_metadata?.role
-        setIsAdmin(role === 'admin')
-        if (role === 'admin') await loadAll()
+        // La auditoría es transversal a todas las zonas: solo el Admin General.
+        const generalAdmin = isAdminGeneral(role)
+        setIsAdmin(generalAdmin)
+        if (generalAdmin) await loadAll()
       } catch (err) {
         console.error('[AUDIT] No se pudo verificar el rol:', err)
       } finally {
@@ -260,9 +263,6 @@ export default function AuditPage() {
           <h1 className="text-3xl font-black tracking-tight text-neutral-900 dark:text-white uppercase">
             Auditoría y Trazabilidad
           </h1>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            RF-16 · Log de accesos con IP y sello temporal — RF-14 · Registro inmutable de simulaciones.
-          </p>
         </div>
         <div className="flex items-center gap-3 w-full md:w-auto">
           <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400">

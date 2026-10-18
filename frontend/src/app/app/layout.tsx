@@ -20,6 +20,7 @@ import { touchSessionMarker } from "../../lib/sessionMarkers";
 import { useSessionTimeout } from "../../hooks/useSessionTimeout";
 import Navbar from "../../components/Navbar";
 import ConsentGate from "../../components/ConsentGate";
+import { isAdminGeneral, isAdminRole } from "../../lib/roles";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -32,13 +33,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // RF-17 · Cierre de sesión automático por inactividad (aviso + invalidación).
   const { secondsLeft, totalMinutes, warningMinutes, extendSession } = useSessionTimeout();
 
-  const navItems = [
+  const navItems: Array<{
+    path: string
+    icon: typeof LayoutDashboard
+    label: string
+    adminOnly?: boolean
+    generalAdminOnly?: boolean
+  }> = [
     { path: "/app", icon: LayoutDashboard, label: "Dashboard" },
     { path: "/app/clients", icon: Building2, label: "Clientes" },
     { path: "/app/recommendations", icon: Sparkles, label: "Recomendaciones" },
     { path: "/app/forecasting", icon: LineChart, label: "Pronóstico" },
+    // Visible para cualquier administrador; el backend acota el alcance por zona.
     { path: "/app/users", icon: Users, label: "Gestionar Usuarios", adminOnly: true },
-    { path: "/app/audit", icon: ShieldCheck, label: "Auditoría", adminOnly: true },
+    // Solo el Admin General: la auditoría es transversal a todas las zonas.
+    { path: "/app/audit", icon: ShieldCheck, label: "Auditoría", adminOnly: true, generalAdminOnly: true },
     { path: "/app/profile", icon: User, label: "Mi Perfil" },
   ];
 
@@ -199,7 +208,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Nav Items */}
         <nav className="flex-1 p-3 sm:p-4 space-y-1.5 overflow-y-auto custom-scrollbar">
           {navItems
-            .filter((item) => !item.adminOnly || user?.user_metadata?.role === 'admin')
+            .filter((item) => {
+              // "Auditoría" queda reservada al Admin General; el resto de vistas
+              // de administración las ve también el Admin Franquicia.
+              if (item.generalAdminOnly) return isAdminGeneral(user?.user_metadata?.role)
+              if (item.adminOnly) return isAdminRole(user?.user_metadata?.role)
+              return true
+            })
             .map((item) => {
               const isActive = pathname === item.path || (item.path !== '/app' && pathname.startsWith(item.path));
               return (

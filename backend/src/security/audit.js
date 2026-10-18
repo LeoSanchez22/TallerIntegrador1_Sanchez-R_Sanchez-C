@@ -51,6 +51,7 @@ export const AUDIT_EVENTS = {
   CONSENT_GRANTED: 'consent_granted',
   CONSENT_REVOKED: 'consent_revoked',
   PASSWORD_RECOVERY: 'password_recovery_requested',
+  PASSWORD_CHANGED: 'password_changed',
   MODEL_UPDATED: 'model_updated'
 }
 

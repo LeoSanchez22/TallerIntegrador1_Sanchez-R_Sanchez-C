@@ -2,41 +2,49 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabase'
+import { ROLES, isAdminRole, normalizeRole } from './roles'
 
 /**
  * =============================================================================
  *  PERFIL DE ACCESO DEL USUARIO  (RF-11 · ISO/IEC 27002 control 5.15)
  * =============================================================================
- * Devuelve el rol comercial de la sesión activa para condicionar la interfaz:
+ * Devuelve el rol del sistema de la sesión activa para condicionar la interfaz:
  *
- *   • Administrador      → alta de productos, gestión de usuarios, auditoría
- *                          y mantenimiento del modelo.
- *   • Representante      → solo consulta (los módulos de escritura no se pintan
+ *   • admin_general     → alta de productos, todo el directorio, auditoría y modelo.
+ *   • admin_franquicia  → gestión de usuarios acotada a su zona comercial.
+ *   • vendedor          → solo consulta (los módulos de escritura no se pintan
  *                          y el backend los rechaza con HTTP 403).
  *
  * IMPORTANTE: este hook es únicamente una capa de experiencia de usuario. El
  * control efectivo lo ejerce el backend mediante el middleware RBAC
- * (backend/src/middleware/rbac.js), que valida el rol real almacenado en
- * Supabase Auth en cada petición.
+ * (backend/src/middleware/rbac.js), que valida en cada petición el rol real
+ * almacenado en Supabase Auth y su zona comercial asignada.
  * =============================================================================
  */
 
 export interface AccessProfile {
   role: string
+  /** Valor literal del metadato, para detectar roles heredados sin migrar. */
+  roleRaw: string
   zone: string
   isAdmin: boolean
+  isAdminGeneral: boolean
+  isAdminFranquicia: boolean
+  isVendedor: boolean
   loading: boolean
   refresh: () => Promise<void>
 }
 
 export function useRole(): AccessProfile {
-  const [role, setRole] = useState<string>('representante')
+  const [role, setRole] = useState<string>(ROLES.VENDEDOR)
+  const [roleRaw, setRoleRaw] = useState<string>('')
   const [zone, setZone] = useState<string>('')
   const [loading, setLoading] = useState(true)
 
   const syncFromSession = useCallback(async (session: any) => {
     const metadata = session?.user?.user_metadata || {}
-    setRole(metadata.role === 'admin' ? 'admin' : 'representante')
+    setRoleRaw((metadata.role || '').toString())
+    setRole(normalizeRole(metadata.role))
     setZone((metadata.zona_comercial || metadata.zone || '').toString().toUpperCase())
     setLoading(false)
   }, [])
@@ -63,8 +71,12 @@ export function useRole(): AccessProfile {
 
   return {
     role,
+    roleRaw,
     zone,
-    isAdmin: role === 'admin',
+    isAdmin: isAdminRole(role),
+    isAdminGeneral: role === ROLES.ADMIN_GENERAL,
+    isAdminFranquicia: role === ROLES.ADMIN_FRANQUICIA,
+    isVendedor: role === ROLES.VENDEDOR,
     loading,
     refresh
   }

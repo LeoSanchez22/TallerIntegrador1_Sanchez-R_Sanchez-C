@@ -61,6 +61,7 @@ from security import (
     get_user_agent,
     has_dangerous_payload,
     is_admin,
+    is_general_admin,
     is_email,
     log_security_event,
     log_simulation_trace,
@@ -117,6 +118,16 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 # RF-11 · Autenticación servicio-a-servicio + RBAC
 # ---------------------------------------------------------------------------
+# Escrituras que alteran recursos transversales a todas las zonas: el catálogo
+# global de productos y el entrenamiento del modelo. Se reservan al Admin
+# General, igual que en el API Gateway (defensa en profundidad).
+GENERAL_ADMIN_ONLY_WRITE_PREFIXES = ("/api/productos", "/api/train")
+
+
+def _is_general_admin_only_write(path: str) -> bool:
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in GENERAL_ADMIN_ONLY_WRITE_PREFIXES)
+
+
 def require_service_key(request: Request) -> None:
     """
     Protege el microservicio interno contra accesos no autorizados desde la VPS.
@@ -152,6 +163,28 @@ def require_service_key(request: Request) -> None:
             details={"motivo": "escritura_restringida_a_administrador"},
         )
         raise HTTPException(status_code=403, detail="Se requieren privilegios de Administrador para esta operación.")
+
+    # RF-11 · Los recursos transversales a todas las zonas (catálogo global de
+    # productos y modelo entrenado) quedan reservados al Admin General también
+    # aquí, como defensa en profundidad respecto del API Gateway.
+    path = str(request.url.path)
+    if (
+        request.method not in ("GET", "HEAD", "OPTIONS")
+        and service_key_configured()
+        and _is_general_admin_only_write(path)
+        and not is_general_admin(request)
+    ):
+        log_security_event(
+            event_type="unauthorized_access",
+            severity="warning",
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+            http_method=request.method,
+            resource=path,
+            status_code=403,
+            details={"motivo": "escritura_transversal_reservada_a_admin_general"},
+        )
+        raise HTTPException(status_code=403, detail="Se requieren privilegios de Admin General para esta operación.")
 
 
 def apply_rate_limit(request: Request) -> None:

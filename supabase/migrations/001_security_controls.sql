@@ -11,7 +11,34 @@
 -- -----------------------------------------------------------------------------
 -- 0. FUNCIONES AUXILIARES DE ALCANCE
 --    Permiten que cada política RLS compare la fila con el JWT del usuario.
+--    IMPORTANTE: son el espejo en SQL de backend/src/security/roles.js. Si el
+--    modelo de roles cambia, hay que actualizar ambos sitios a la vez.
 -- -----------------------------------------------------------------------------
+create or replace function public.normalize_role(raw text)
+returns text
+language sql
+immutable
+as $$
+  select case lower(btrim(coalesce(raw, '')))
+    -- Administración general
+    when 'admin_general'    then 'admin_general'
+    when 'admin'            then 'admin_general'
+    when 'admin general'    then 'admin_general'
+    when 'admin-general'    then 'admin_general'
+    when 'adm_general'      then 'admin_general'
+    when 'general'          then 'admin_general'
+    -- Administración de franquicia
+    when 'admin_franquicia' then 'admin_franquicia'
+    when 'admin franquicia' then 'admin_franquicia'
+    when 'admin-franquicia' then 'admin_franquicia'
+    when 'adm_franquicia'   then 'admin_franquicia'
+    when 'franquicia'       then 'admin_franquicia'
+    -- Fuerza de ventas (solo consulta) y valores heredados / desconocidos:
+    -- el mínimo privilegio posible, nunca elevación automática.
+    else 'vendedor'
+  end
+$$;
+
 create or replace function public.current_user_role()
 returns text
 language sql
@@ -19,11 +46,13 @@ stable
 security definer
 set search_path = public
 as $$
-  select coalesce(
-    auth.jwt() -> 'user_metadata' ->> 'role',
-    auth.jwt() -> 'raw_user_meta_data' ->> 'role',
-    auth.jwt() ->> 'role',
-    'representante'
+  select public.normalize_role(
+    coalesce(
+      auth.jwt() -> 'user_metadata' ->> 'role',
+      auth.jwt() -> 'raw_user_meta_data' ->> 'role',
+      auth.jwt() -> 'app_metadata' ->> 'role',
+      ''
+    )
   )
 $$;
 
@@ -34,20 +63,42 @@ stable
 security definer
 set search_path = public
 as $$
-  select upper(
-    coalesce(
-      auth.jwt() -> 'user_metadata' ->> 'zona_comercial',
-      auth.jwt() -> 'user_metadata' ->> 'zone',
-      auth.jwt() -> 'app_metadata' ->> 'zona_comercial',
-      ''
-    )
-  )
+  select upper(btrim(coalesce(
+    auth.jwt() -> 'user_metadata' ->> 'zona_comercial',
+    auth.jwt() -> 'user_metadata' ->> 'zone',
+    auth.jwt() -> 'app_metadata' ->> 'zona_comercial',
+    ''
+  )))
 $$;
 
+/*
+ * ¿Puede el usuario autenticado leer una fila de la zona indicada?
+ *   • Admin General  -> visión global.
+ *   • Admin Franquicia / Vendedor -> solo su zona asignada.
+ * Una cuenta SIN zona asignada no ve NADA (jamás alcance global implícito).
+ */
+create or replace function public.can_read_zone(row_zone text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.current_user_role() = 'admin_general'
+      or (
+        public.current_user_zone() <> ''
+        and public.current_user_zone() = upper(btrim(coalesce(row_zone, '')))
+      )
+$$;
+
+comment on function public.normalize_role(text) IS
+  'RF-11 / RNF-12: espejo SQL de backend/src/security/roles.js. Normaliza roles heredados con mínimo privilegio (desconocido -> vendedor).';
 comment on function public.current_user_role() IS
-  'RF-11 / RNF-12: devuelve el rol comercial del usuario autenticado (admin | representante).';
+  'RF-11 / RNF-12: rol comercial canónico del usuario autenticado (admin_general | admin_franquicia | vendedor).';
 comment on function public.current_user_zone() IS
-  'RNF-12: devuelve la zona comercial asignada al usuario autenticado en el JWT de Supabase.';
+  'RNF-12: zona comercial asignada al usuario autenticado en el JWT de Supabase (en mayúsculas; vacío si no tiene).';
+comment on function public.can_read_zone(text) IS
+  'RNF-12: el Admin General ve todas las zonas; el resto, solo la propia. Sin zona asignada no se ve nada.';
 
 -- -----------------------------------------------------------------------------
 -- 1. LOG DE AUDITORÍA DE SEGURIDAD (RF-16)
@@ -160,8 +211,9 @@ create trigger trg_simulation_trace_immutable
 -- -----------------------------------------------------------------------------
 -- 5. SEGURIDAD A NIVEL DE FILA (RNF-12) SOBRE LOS HISTORIALES COMERCIALES
 --    Cada usuario solo consulta los historiales de su zona comercial asignada.
---    El Administrador mantiene visión global; service_role conserva el acceso
---    operativo del backend.
+--    El Admin General mantiene visión global; el Admin Franquicia y el Vendedor
+--    quedan acotados a su zona; service_role conserva el acceso operativo del
+--    backend.
 -- -----------------------------------------------------------------------------
 alter table public.ventas_detalle enable row level security;
 alter table public.ventas_base    enable row level security;
@@ -171,32 +223,30 @@ drop policy if exists p_ventas_detalle_zona on public.ventas_detalle;
 create policy p_ventas_detalle_zona on public.ventas_detalle
   for select
   to authenticated
-  using (
-    public.current_user_role() = 'admin'
-    or public.current_user_zone() = upper(coalesce(zona, ''))
-  );
+  using (public.can_read_zone(zona));
 
 drop policy if exists p_ventas_base_zona on public.ventas_base;
 create policy p_ventas_base_zona on public.ventas_base
   for select
   to authenticated
-  using (
-    public.current_user_role() = 'admin'
-    or public.current_user_zone() = upper(coalesce(zona, ''))
-  );
+  using (public.can_read_zone(zona));
 
+-- cliente_secuencias no tiene dimensión de zona: no se puede acotar por zona,
+-- así que se reserva al Admin General (mismo criterio que los recursos
+-- transversales del backend). El backend la sigue usando con el rol de servicio.
 drop policy if exists p_cliente_secuencias_zona on public.cliente_secuencias;
 create policy p_cliente_secuencias_zona on public.cliente_secuencias
   for select
   to authenticated
-  using (public.current_user_role() = 'admin');
+  using (public.current_user_role() = 'admin_general');
 
 comment on policy p_ventas_detalle_zona on public.ventas_detalle IS
-  'RNF-12: el representante solo ve filas de su zona comercial; el administrador ve todas.';
+  'RNF-12: el Admin General ve todas las filas; el Admin Franquicia y el Vendedor solo las de su zona comercial.';
 
 -- -----------------------------------------------------------------------------
 -- 6. RLS SOBRE LAS TABLAS DE AUDITORÍA Y CONSENTIMIENTO
---    Lectura: exclusiva del Administrador.
+--    Lectura: exclusiva del Admin General (la auditoría es transversal a todas
+--    las zonas, igual que en el backend).
 --    Escritura: exclusiva del backend (service_role) mediante su service key.
 -- -----------------------------------------------------------------------------
 alter table public.security_audit_log  enable row level security;
@@ -210,12 +260,12 @@ revoke update, delete, truncate on public.simulation_trace_log from anon, authen
 drop policy if exists p_audit_admin_select on public.security_audit_log;
 create policy p_audit_admin_select on public.security_audit_log
   for select to authenticated
-  using (public.current_user_role() = 'admin');
+  using (public.current_user_role() = 'admin_general');
 
 drop policy if exists p_sim_admin_select on public.simulation_trace_log;
 create policy p_sim_admin_select on public.simulation_trace_log
   for select to authenticated
-  using (public.current_user_role() = 'admin');
+  using (public.current_user_role() = 'admin_general');
 
 drop policy if exists p_sim_service_insert on public.simulation_trace_log;
 create policy p_sim_service_insert on public.simulation_trace_log
@@ -237,7 +287,7 @@ create policy p_consents_own on public.user_consents
 drop policy if exists p_consents_admin_select on public.user_consents;
 create policy p_consents_admin_select on public.user_consents
   for select to authenticated
-  using (public.current_user_role() = 'admin');
+  using (public.current_user_role() = 'admin_general');
 
 -- -----------------------------------------------------------------------------
 -- 7. RETENCIÓN DE BITÁCORA (ISO/IEC 27002, control 5.33 — conservación)

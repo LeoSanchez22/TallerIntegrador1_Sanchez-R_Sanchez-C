@@ -13,11 +13,22 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') }) // Backend
 // 1. Configuración del Pool de Conexión a PostgreSQL (RNF-11 · cifrado en tránsito)
 // La cadena de conexión de Supabase viaja siempre por TLS. La verificación del
 // certificado del servidor está ACTIVADA por defecto (rechazo de cadenas no
-// confiables / MITM). Solo puede desactivarse explícitamente para depuración
-// local mediante PG_SSL_REJECT_UNAUTHORIZED=false.
-const rejectUnauthorized = process.env.PG_SSL_REJECT_UNAUTHORIZED
-  ? process.env.PG_SSL_REJECT_UNAUTHORIZED === 'true'
-  : true
+// confiables / MITM).
+//
+// Jerarquía de configuración (de mayor a menor precedencia):
+//   1. PG_SSL_REJECT_UNAUTHORIZED        → control explícito y preferente.
+//   2. NODE_TLS_REJECT_UNAUTHORIZED=0    → opt-out global ya declarado en .env.
+//      IMPORTANTE: `pg` ignora la variable global de entorno porque recibe un
+//      objeto `ssl` explícito, por lo que hay que traducirla aquí a mano.
+//   3. Defecto                            → verificación ACTIVA (RNF-11).
+const explicitPgFlag = process.env.PG_SSL_REJECT_UNAUTHORIZED
+const globalNodeFlag = process.env.NODE_TLS_REJECT_UNAUTHORIZED
+
+const rejectUnauthorized = explicitPgFlag !== undefined && explicitPgFlag !== ''
+  ? explicitPgFlag === 'true'
+  : globalNodeFlag === '0'
+    ? false
+    : true
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
@@ -27,7 +38,10 @@ const pool = new pg.Pool({
 })
 
 if (!rejectUnauthorized) {
-  console.warn('[DB TLS] ADVERTENCIA: PG_SSL_REJECT_UNAUTHORIZED=false desactiva la verificación del certificado TLS. Usa esto únicamente en desarrollo local.')
+  const origin = explicitPgFlag !== undefined && explicitPgFlag !== ''
+    ? 'PG_SSL_REJECT_UNAUTHORIZED=false'
+    : 'NODE_TLS_REJECT_UNAUTHORIZED=0'
+  console.warn(`[DB TLS] ADVERTENCIA: la verificación del certificado TLS está DESACTIVADA vía ${origin}. Usa esto únicamente en desarrollo local; nunca en producción (RNF-11).`)
 }
 
 let cachedData = []

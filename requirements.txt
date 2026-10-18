@@ -10,3 +10,10 @@ SQLAlchemy>=2.0.0
 psycopg2-binary>=2.9.0
 python-dotenv>=1.0.0
 google-genai>=0.1.0
+
+# PyTorch — lo requiere el endpoint de entrenamiento: POST /api/train ejecuta
+# src_py/train.py, que importa torch. El VPS no tiene GPU, así que el índice
+# extra hace que pip prefiera la rueda +cpu (~200 MB) en lugar de la build CUDA
+# de PyPI (~2 GB).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2.0
