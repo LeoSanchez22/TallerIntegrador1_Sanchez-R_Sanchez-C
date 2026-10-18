@@ -22,6 +22,23 @@ const safeSupabase = {
   auth: emptyAuthApi,
 }
 
-export const supabase = supabaseUrl && supabaseAnonKey
+/**
+ * `createClient` exige una URL http(s) válida y lanza una excepción en tiempo de
+ * importación si recibe cualquier otra cosa. Eso rompía `next build` al
+ * prerenderizar las páginas de autenticación cuando la variable venía vacía o
+ * con un marcador (por ejemplo, en el VPS antes de rellenar el `.env`).
+ * Validamos el formato para caer al `safeSupabase` degradado en vez de tumbar
+ * la compilación.
+ */
+function isValidHttpUrl(candidate: string): boolean {
+  try {
+    const { protocol } = new URL(candidate)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export const supabase = supabaseUrl && supabaseAnonKey && isValidHttpUrl(supabaseUrl)
   ? createClient(supabaseUrl, supabaseAnonKey)
   : (safeSupabase as any)

@@ -8,6 +8,11 @@ FastAPI>=0.100.0
 uvicorn>=0.22.0
 SQLAlchemy>=2.0.0
 psycopg2-binary>=2.9.0
+# Driver psycopg 3. SQLAlchemy lo exige cuando DATABASE_URL usa el esquema
+# `postgresql+psycopg://`. Sin él, el motor de auditoría del microservicio
+# (src_py/security.py) falla con "No module named 'psycopg'" y la trazabilidad
+# (RF-14) y los eventos de seguridad (RF-16) no llegan a PostgreSQL.
+psycopg[binary]>=3.1
 python-dotenv>=1.0.0
 google-genai>=0.1.0
 

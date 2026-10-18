@@ -93,6 +93,11 @@ jobs:
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: ${{ secrets.SSH_PORT || 22 }}
+          # Conexión al VPS (30s por defecto: demasiado poco en redes lentas).
+          timeout: 60s
+          # Ejecución del script. El valor por defecto son 10 minutos y el
+          # `npm install` + `next build` del frontend lo supera en un VPS pequeño.
+          command_timeout: 30m
           script: |
             # 1. Cargar entorno de NVM, Node, NPM y PM2
             export NVM_DIR="$HOME/.nvm"
@@ -226,9 +231,14 @@ jobs:
             # Guardar lista de PM2
             pm2 save
             
-            # --- 3. REFRESCAR NGINX ---
-            echo "🌐 Recargando Nginx..."
-            nginx-reload-g2 || sudo systemctl reload nginx 2>/dev/null || sudo service nginx reload 2>/dev/null || true
+            # --- 3. REFRESCAR NGINX (solo si está instalado) ---
+            if command -v nginx > /dev/null 2>&1; then
+                echo "🌐 Nginx detectado; recargando configuración..."
+                sudo systemctl reload nginx 2>/dev/null || sudo service nginx reload 2>/dev/null || nginx -s reload 2>/dev/null || true
+            else
+                echo "ℹ️  Nginx no está instalado en el VPS; se omite la recarga."
+                echo "    El servicio quedará accesible solo en los puertos internos de PM2."
+            fi
             
             echo "========================================================="
             echo "¡Despliegue exitoso para $APP_LABEL ($BRANCH)!"

@@ -63,6 +63,10 @@ produccion/
 # JWT secret y claves del VPS. Protegida deliberadamente contra commits.
 vps_deployment_and_nginx_guide.md
 
+# Script de aprovisionamiento del VPS: se rellena con los mismos secretos
+# reales, así que tampoco debe versionarse.
+vps_setup.sh
+
 # Respaldos locales del log de auditoría (RF-16) y de la trazabilidad (RF-14)
 backend/logs/
 

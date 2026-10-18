@@ -145,6 +145,11 @@ recommendationsRouter.get('/proyeccion/:cliente_id', async (c) => {
       await trazarSimulacion(c, data, clienteId, 'fastapi')
       return c.json(data)
     }
+    if (response) {
+      // Sin este aviso, una respuesta 401/500 del microservicio activaba el
+      // fallback CLI en silencio y el error real quedaba invisible en el log.
+      console.log(`[HONO API] Microservicio de IA respondió ${response.status}. Ejecutando fallback CLI...`)
+    }
   } catch (err) {
     console.log(`[HONO API] FastAPI offline (${err.message}). Ejecutando fallback CLI...`)
   }
