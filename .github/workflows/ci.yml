@@ -114,21 +114,20 @@ jobs:
             
             BRANCH="${{ github.ref_name }}"
             echo "========================================================="
-            echo "🚀 Iniciando Despliegue de Rama: $BRANCH"
+            echo " Iniciando Despliegue de Rama: $BRANCH"
             echo "========================================================="
             
-            # Determinar entorno según la rama
-            if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "develop" ] || [ "$BRANCH" = "develo" ] || [ "$BRANCH" = "development" ]; then
-                TARGET_DIR="/var/www/g2-diegoleo"
-                PM2_BACKEND="sophia-backend"
-                PM2_FASTAPI="sophia-fastapi"
-                PM2_FRONTEND="sophia-frontend"
-                PORT_BACKEND=5007
-                PORT_FASTAPI=8000
-                PORT_FRONTEND=5008
-                APP_LABEL="TALLER INTEGRADOR 1 (tallerintegrador1.diegoproyectos.me)"
-            else
-                # Ramas de Taller 2 (subcarpeta dentro de g2-diegoleo para no requerir permisos root)
+            # Determinar entorno según la rama.
+            #
+            # Desde la migración a Namecheap, el subdominio tallerintegrador1 se
+            # dio de baja y su lugar lo ocupa tesis2. El despliegue principal
+            # (/var/www/g2-diegoleo, puertos 5007/5008/8000) publica la app
+            # completa en tesis2.diegoproyectos.me.
+            #
+            # El despliegue de taller2 conserva su propio directorio, puertos y
+            # procesos PM2: solo se actualiza con las ramas taller2, de modo que
+            # los cambios publicados en tesis2 nunca lo afectan.
+            if [ "$BRANCH" = "taller2" ] || [ "$BRANCH" = "feature/taller2" ]; then
                 TARGET_DIR="/var/www/g2-diegoleo/taller2"
                 PM2_BACKEND="taller2-backend"
                 PM2_FASTAPI="taller2-fastapi"
@@ -137,6 +136,15 @@ jobs:
                 PORT_FASTAPI=8001
                 PORT_FRONTEND=5018
                 APP_LABEL="TALLER 2 (taller2.diegoproyectos.me)"
+            else
+                TARGET_DIR="/var/www/g2-diegoleo"
+                PM2_BACKEND="sophia-backend"
+                PM2_FASTAPI="sophia-fastapi"
+                PM2_FRONTEND="sophia-frontend"
+                PORT_BACKEND=5007
+                PORT_FASTAPI=8000
+                PORT_FRONTEND=5008
+                APP_LABEL="TESIS 2 (tesis2.diegoproyectos.me)"
             fi
             
             echo "Entorno: $APP_LABEL"
@@ -196,12 +204,12 @@ jobs:
             
             # Sin este paso el entorno virtual se quedaba congelado y cualquier
             # cambio de dependencias dejaba a FastAPI sin arrancar (ImportError).
-            echo "📦 Instalando dependencias de FastAPI (requirements.txt)..."
+            echo " Instalando dependencias de FastAPI (requirements.txt)..."
             "$PYTHON_BIN" -m pip install --upgrade pip > /dev/null 2>&1 || true
             if "$PYTHON_BIN" -m pip install -r "$TARGET_DIR/requirements.txt"; then
                 echo "Dependencias de FastAPI actualizadas."
             else
-                echo "⚠️  ADVERTENCIA: no se pudieron instalar las dependencias de Python; el microservicio podría no arrancar."
+                echo "ADVERTENCIA: no se pudieron instalar las dependencias de Python; el microservicio podría no arrancar."
             fi
             
             if pm2 describe "$PM2_FASTAPI" > /dev/null 2>&1; then
@@ -233,10 +241,10 @@ jobs:
             
             # --- 3. REFRESCAR NGINX (solo si está instalado) ---
             if command -v nginx > /dev/null 2>&1; then
-                echo "🌐 Nginx detectado; recargando configuración..."
+                echo "Nginx detectado; recargando configuración..."
                 sudo systemctl reload nginx 2>/dev/null || sudo service nginx reload 2>/dev/null || nginx -s reload 2>/dev/null || true
             else
-                echo "ℹ️  Nginx no está instalado en el VPS; se omite la recarga."
+                echo "ℹ Nginx no está instalado en el VPS; se omite la recarga."
                 echo "    El servicio quedará accesible solo en los puertos internos de PM2."
             fi
             

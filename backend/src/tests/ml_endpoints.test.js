@@ -167,3 +167,15 @@ test('ID-UT-20: Consulta de Estado e Historial del Entrenamiento ML', async () =
   assert.ok('is_training' in body)
   assert.ok(Array.isArray(body.logs))
 })
+
+test('ID-UT-21 (RF-11): El benchmark ML vs Deep Learning esta reservado al Admin General', async () => {
+  const vendedorAuth = `Bearer ${generateTestJWT({ user_metadata: { role: 'vendedor', full_name: 'Vendedor Test' } })}`
+
+  const res = await app.request('/api/model/versus?sample=10', {
+    headers: { 'Authorization': vendedorAuth }
+  })
+
+  assert.strictEqual(res.status, 403)
+  const body = await res.json()
+  assert.strictEqual(body.error, 'Acceso denegado')
+})

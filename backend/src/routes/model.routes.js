@@ -5,6 +5,7 @@ import fs from 'fs'
 import { exec, execFile } from 'child_process'
 import { getPythonBin } from '../utils/python.js'
 import { AUDIT_EVENTS, getClientIp, getUserAgent, logSecurityEvent } from '../security/audit.js'
+import { isAdminGeneral, normalizeRole } from '../security/roles.js'
 import { callMlService } from '../utils/mlClient.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -117,6 +118,118 @@ modelRouter.get('/train/status', async (c) => {
   return c.json({
     is_training: false,
     logs: ["Microservicio FastAPI offline. Los logs en tiempo real están disponibles con servidor_front.py."]
+  })
+})
+
+/* ===========================================================================
+ * 4. VERSUS · Machine Learning clásico vs Deep Learning (Taller 2)
+ * =========================================================================
+ * Benchmark reproducible sobre el mismo holdout. Es un recurso transversal a
+ * todas las zonas (métricas globales del modelo), por lo que queda reservado
+ * al Admin General, igual que el resto del mantenimiento del modelo (RF-11).
+ * ========================================================================= */
+const versusCache = new Map()
+const VERSUS_CACHE_MS = Number(process.env.VERSUS_CACHE_MS) || 5 * 60 * 1000
+
+modelRouter.get('/versus', async (c) => {
+  const role = normalizeRole(c.get('authz')?.role)
+
+  if (!isAdminGeneral(role)) {
+    await logSecurityEvent({
+      eventType: AUDIT_EVENTS.UNAUTHORIZED_ACCESS,
+      severity: 'warning',
+      userId: c.get('authz')?.userId,
+      userEmail: c.get('authz')?.email,
+      userRole: role,
+      ip: getClientIp(c),
+      userAgent: getUserAgent(c),
+      method: 'GET',
+      resource: '/api/model/versus',
+      statusCode: 403,
+      details: { motivo: 'benchmark_de_modelo_reservado_a_admin_general' }
+    })
+    return c.json({
+      error: 'Acceso denegado',
+      details: 'El benchmark del modelo es transversal a todas las zonas y está reservado al Admin General.'
+    }, 403)
+  }
+
+  const sample = Math.max(10, Math.min(1000, Number(c.req.query('sample')) || 250))
+  const refresh = c.req.query('refresh') === '1'
+  // Zona comercial: solo letras, números, espacios, guion y guion bajo. Se usa
+  // para acotar el benchmark a la cartera que el usuario está simulando.
+  const zonaCruda = (c.req.query('zona') || '').trim().toUpperCase()
+  const zona = /^[A-ZÁÉÍÓÚÑ0-9 _-]{0,40}$/.test(zonaCruda) ? zonaCruda : ''
+  if (zonaCruda && !zona) {
+    return c.json({
+      error: 'Zona inválida',
+      details: 'El parámetro zona contiene caracteres no permitidos.'
+    }, 400)
+  }
+
+  const clave = `versus:${sample}:${zona || 'global'}`
+  const query = new URLSearchParams({ sample: String(sample) })
+  if (refresh) query.set('refresh', '1')
+  if (zona) query.set('zona', zona)
+
+  const enCache = versusCache.get(clave)
+  if (!refresh && enCache && Date.now() - enCache.t < VERSUS_CACHE_MS) {
+    return c.json(enCache.data)
+  }
+
+  // 1. Microservicio FastAPI (primario)
+  try {
+    const response = await callMlService(
+      `/api/versus?${query.toString()}`,
+      {
+        authz: c.get('authz'),
+        timeoutMs: Number(process.env.VERSUS_TIMEOUT_MS) || 180000
+      }
+    )
+    if (response && response.ok) {
+      const data = await response.json()
+      versusCache.set(clave, { t: Date.now(), data })
+      return c.json(data)
+    }
+    if (response) {
+      console.log(`[HONO API] /api/model/versus respondió ${response.status}. Ejecutando fallback CLI...`)
+    }
+  } catch (err) {
+    console.log(`[HONO API] FastAPI offline en /api/model/versus (${err.message}). Ejecutando fallback CLI...`)
+  }
+
+  // 2. Fallback CLI (sin shell: lista de argumentos)
+  return new Promise((resolve) => {
+    const pythonBin = getPythonBin()
+    const argumentos = ['src_py/evaluate_versus.py', String(sample)]
+    if (zona) argumentos.push(zona)
+    execFile(
+      pythonBin,
+      argumentos,
+      { cwd: path.resolve(__dirname, '../../../'), timeout: 240000, maxBuffer: 32 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error) {
+          console.error('[HONO API] Benchmark ML/DL falló en CLI:', stderr || error.message)
+          return resolve(c.json({
+            error: 'No se pudo calcular el versus ML/DL',
+            details: String(stderr || error.message).slice(0, 500)
+          }, 500))
+        }
+        try {
+          const data = JSON.parse(stdout)
+          if (data.error) {
+            return resolve(c.json({ error: 'No se pudo calcular el versus ML/DL', details: data.error }, 500))
+          }
+          versusCache.set(clave, { t: Date.now(), data })
+          return resolve(c.json(data))
+        } catch (parseErr) {
+          return resolve(c.json({
+            error: 'Error parseando la respuesta del benchmark',
+            details: parseErr.message
+          }, 500))
+        }
+      }
+    )
   })
 })
 

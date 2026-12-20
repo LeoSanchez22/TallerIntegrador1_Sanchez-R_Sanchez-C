@@ -1,36 +1,3 @@
-"""
-=============================================================================
- CONTROLES DE SEGURIDAD DEL MICROSERVICIO DE IA (FastAPI / Python)
-=============================================================================
- Implementa en la capa de Machine Learning los mismos controles del API
- Gateway (Hono) para cumplir de forma homogénea los requerimientos:
-
-   RF-11 · Control de acceso basado en roles (RBAC)
-           Autenticación servicio-a-servicio mediante X-Service-Key y
-           verificación del rol en el token JWT cuando está presente.
-
-   RF-16 · Registro y auditoría de accesos (ISO/IEC 27002, control 8.15)
-           Log de auditoría de seguridad con IP, marca de tiempo, usuario y
-           detalle del evento, persistido en PostgreSQL con respaldo JSONL.
-
-   RF-14 · Trazabilidad de operaciones críticas (ISO/IEC 27002, control 8.15)
-           Registro inmutable de cada simulación ejecutada: usuario, cliente,
-           producto recomendado y argumento comercial generado.
-
-   RNF-13 · Protección contra inyecciones
-           Sanitización y validación de toda entrada antes de tocar datos o
-           rutas de sistema; las consultas se ejecutan con SQLAlchemy y
-           parámetros posicionales (nunca interpolación de cadenas).
-
-   RNF-14 · Limitación de tasa y control de origen (CORS)
-           Ventana deslizante por IP y lista blanca de orígenes.
-
-   Ley N° 29733 · Consentimiento informado
-           Endpoints para registrar y consultar el consentimiento informado
-           del titular con sello temporal, IP y versión de la política.
-=============================================================================
-"""
-
 from __future__ import annotations
 
 import json
@@ -571,6 +538,6 @@ def allowed_origins() -> list[str]:
         "http://localhost:3000",
         "http://localhost:5005",
         "http://127.0.0.1:3000",
-        "https://tallerintegrador1.diegoproyectos.me:5002",
+        "https://tesis2.diegoproyectos.me:5002",
         "https://taller2.diegoproyectos.me:5002",
     ]

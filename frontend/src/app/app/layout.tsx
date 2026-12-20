@@ -12,6 +12,7 @@ import {
   Building2,
   ShieldCheck,
   Timer,
+  GitCompareArrows,
   X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
@@ -44,6 +45,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { path: "/app/clients", icon: Building2, label: "Clientes" },
     { path: "/app/recommendations", icon: Sparkles, label: "Recomendaciones" },
     { path: "/app/forecasting", icon: LineChart, label: "Pronóstico" },
+    // Taller 2 · Benchmark reproducible ML clásico vs Deep Learning. Las
+    // métricas son transversales a todas las zonas: solo Admin General.
+    { path: "/app/versus", icon: GitCompareArrows, label: "ML vs Deep Learning", generalAdminOnly: true },
     // Visible para cualquier administrador; el backend acota el alcance por zona.
     { path: "/app/users", icon: Users, label: "Gestionar Usuarios", adminOnly: true },
     // Solo el Admin General: la auditoría es transversal a todas las zonas.

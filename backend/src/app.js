@@ -77,9 +77,9 @@ const defaultOrigins = [
   'http://127.0.0.1:3000',
   'http://127.0.0.1:3005',
   'http://127.0.0.1:5005',
-  'https://tallerintegrador1.diegoproyectos.me:5002',
+  'https://tesis2.diegoproyectos.me:5002',
   'https://taller2.diegoproyectos.me:5002',
-  'https://tallerintegrador1.diegoproyectos.me',
+  'https://tesis2.diegoproyectos.me',
   'https://taller2.diegoproyectos.me'
 ]
 

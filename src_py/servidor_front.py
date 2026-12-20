@@ -1,28 +1,3 @@
-"""
-=============================================================================
- MICROSERVICIO DE IA — Laboratorios Sophia (FastAPI)
-=============================================================================
- Capa de Machine Learning (Attention-GRU, Apriori, K-Means) expuesta como
- microservicio interno en 127.0.0.1, consumida exclusivamente por el API
- Gateway Hono.
-
- Controles de seguridad aplicados (ver src_py/security.py):
-
-   RF-11  · RBAC: autenticación servicio-a-servicio con X-Service-Key y
-                  verificación del rol administrativo declarado por el gateway.
-   RF-16  · Auditoría: cada acceso, denegación y alta de producto se registra
-                  en `security_audit_log` con IP y marca de tiempo.
-   RF-14  · Trazabilidad: cada simulación ejecutada queda registrada de forma
-                  inmutable en `simulation_trace_log`.
-   RNF-11 · TLS: las conexiones a Supabase exigen TLS 1.2 o superior
-                  (`sslmode=require` en la cadena de conexión).
-   RNF-13 · Inyecciones: toda entrada se sanea y valida antes de usarse; las
-                  consultas usan SQLAlchemy con parámetros posicionales.
-   RNF-14 · Rate limiting y CORS con lista blanca de orígenes.
-   Ley N° 29733 · Endpoints de consentimiento informado.
-=============================================================================
-"""
-
 import os
 import sys
 import pathlib
@@ -455,6 +430,50 @@ def obtener_estadisticas_modelo():
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error al obtener estadísticas del modelo: {str(e)}")
+
+
+@app.get("/api/versus", dependencies=[Depends(security_dependency)])
+def obtener_versus_ml_dl(request: Request, sample: int = 250, refresh: int = 0,
+                         zona: str | None = None):
+    """
+    Benchmark reproducible ML clásico vs Deep Learning (Taller 2).
+
+    Ambos modelos se evalúan sobre el MISMO holdout (la última compra de cada
+    cliente). El baseline ML se reentrena sin esas compras; el checkpoint
+    Attention-GRU se carga desde models/modelo_sophia_final.pt.
+
+    `zona` acota la evaluación a una zona comercial, de modo que el resultado
+    que se muestra tras una simulación corresponda a la cartera analizada.
+    """
+    try:
+        from ml_engine.versus_engine import evaluar_versus
+    except ImportError:  # pragma: no cover - depende del PYTHONPATH
+        from src_py.ml_engine.versus_engine import evaluar_versus
+
+    try:
+        resultado = evaluar_versus(sample, force_refresh=bool(refresh), zona=zona)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error al calcular el versus ML/DL: {str(exc)}")
+
+    # RF-16 · Deja constancia de la evaluación comparativa del modelo.
+    log_security_event(
+        event_type="model_updated",
+        severity="info",
+        user_id=request.headers.get("x-user-id"),
+        user_email=request.headers.get("x-user-email"),
+        user_role=request.headers.get("x-user-role"),
+        ip_address=get_client_ip(request),
+        http_method="GET",
+        resource="/api/versus",
+        details={
+            "accion": "benchmark_ml_vs_dl",
+            "muestra_solicitada": int(sample),
+            "zona": (zona or "").strip().upper() or None,
+            "clientes_evaluados": resultado.get("dataset", {}).get("clientes_evaluados"),
+            "cache": resultado.get("cache"),
+        },
+    )
+    return resultado
 
 
 # ---------------------------------------------------------------------------

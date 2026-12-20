@@ -27,6 +27,7 @@ import RecommendationExceptionsBanner from '../../../components/RecommendationEx
 import RecommendationCard from '../../../components/RecommendationCard'
 import BulkProductUpload from '../../../components/BulkProductUpload'
 import NewCustomerForm from '../../../components/NewCustomerForm'
+import VersusPanel from '../../../components/VersusPanel'
 
 interface ProyeccionItem {
   producto: string
@@ -80,7 +81,8 @@ function renderBoldText(text: string) {
 export default function ClientDashboard({ initialData }: { initialData: any[] }) {
   // RF-11 · El registro de clientes, lanzamientos y el mantenimiento del modelo
   // son exclusivos del Administrador; el backend los rechaza con HTTP 403.
-  const { isAdmin } = useRole()
+  // El versus ML/DL es transversal a todas las zonas: solo Admin General.
+  const { isAdmin, isAdminGeneral } = useRole()
   const [activeTab, setActiveTab] = useState<'inference' | 'new-customer' | 'register' | 'dlops'>('inference')
   
   // Custom clients registered during this session
@@ -1038,6 +1040,14 @@ export default function ClientDashboard({ initialData }: { initialData: any[] })
                     </div>
                   </div>
                 )}
+
+                {/* VERSUS DEL MODELO · Machine Learning clásico vs Deep Learning.
+                    Se calcula con la zona seleccionada y solo para Admin General. */}
+                <VersusPanel
+                  zona={selectedZona}
+                  cliente={clientesDeZona.find((c) => c.id === selectedCliente)?.name}
+                  activo={isAdminGeneral}
+                />
 
                 {/* FORECASTING: VENTAS VS PREDICCIÓN */}
                 <div className="w-full bg-white dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800/80 backdrop-blur-2xl rounded-3xl p-6 md:p-8 shadow-xl transition-all duration-200">
