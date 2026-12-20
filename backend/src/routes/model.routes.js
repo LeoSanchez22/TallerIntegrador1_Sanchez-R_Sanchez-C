@@ -124,9 +124,10 @@ modelRouter.get('/train/status', async (c) => {
 /* ===========================================================================
  * 4. VERSUS · Machine Learning clásico vs Deep Learning (Taller 2)
  * =========================================================================
- * Benchmark reproducible sobre el mismo holdout. Es un recurso transversal a
- * todas las zonas (métricas globales del modelo), por lo que queda reservado
- * al Admin General, igual que el resto del mantenimiento del modelo (RF-11).
+ * Benchmark reproducible sobre el mismo holdout, acotado al contexto de la
+ * simulación (cliente y su clínica/zona comercial). Con respaldo global si la
+ * zona no tiene cartera evaluable suficiente. Reservado al Admin General,
+ * igual que el resto del mantenimiento del modelo (RF-11).
  * ========================================================================= */
 const versusCache = new Map()
 const VERSUS_CACHE_MS = Number(process.env.VERSUS_CACHE_MS) || 5 * 60 * 1000
@@ -150,7 +151,7 @@ modelRouter.get('/versus', async (c) => {
     })
     return c.json({
       error: 'Acceso denegado',
-      details: 'El benchmark del modelo es transversal a todas las zonas y está reservado al Admin General.'
+      details: 'El benchmark del modelo está reservado al Admin General.'
     }, 403)
   }
 
@@ -167,10 +168,24 @@ modelRouter.get('/versus', async (c) => {
     }, 400)
   }
 
-  const clave = `versus:${sample}:${zona || 'global'}`
+  // Cliente simulado: identificador numérico del histórico de ventas.
+  const clienteCrudo = (c.req.query('cliente_id') || '').trim()
+  let clienteId = null
+  if (clienteCrudo) {
+    if (!/^\d{1,7}$/.test(clienteCrudo)) {
+      return c.json({
+        error: 'Cliente inválido',
+        details: 'El parámetro cliente_id debe ser un identificador numérico.'
+      }, 400)
+    }
+    clienteId = Number(clienteCrudo)
+  }
+
+  const clave = `versus:${sample}:${zona || 'global'}:${clienteId ?? 'sin-cliente'}`
   const query = new URLSearchParams({ sample: String(sample) })
   if (refresh) query.set('refresh', '1')
   if (zona) query.set('zona', zona)
+  if (clienteId !== null) query.set('cliente_id', String(clienteId))
 
   const enCache = versusCache.get(clave)
   if (!refresh && enCache && Date.now() - enCache.t < VERSUS_CACHE_MS) {
@@ -202,7 +217,8 @@ modelRouter.get('/versus', async (c) => {
   return new Promise((resolve) => {
     const pythonBin = getPythonBin()
     const argumentos = ['src_py/evaluate_versus.py', String(sample)]
-    if (zona) argumentos.push(zona)
+    if (zona) argumentos.push('--zona', zona)
+    if (clienteId !== null) argumentos.push('--cliente-id', String(clienteId))
     execFile(
       pythonBin,
       argumentos,

@@ -44,7 +44,7 @@ export default function Page() {
     <div className="space-y-12">
       <header className="text-center pb-4">
         <h1 className="text-3xl md:text-4xl font-black tracking-tight mb-4 text-transparent bg-clip-text bg-gradient-to-r from-sophia-blue via-sky-600 to-sophia-dark dark:from-white dark:via-neutral-200 dark:to-neutral-400 leading-tight">
-          Sistema Predictivo y Recomendación con Deep Learning en Ventas Sophia
+          Sistema Predictivo y Recomendación con Machine Learning y Deep Learning en Ventas Sophia
         </h1>
       </header>
 

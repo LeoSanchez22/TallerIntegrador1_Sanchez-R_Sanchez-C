@@ -434,7 +434,7 @@ def obtener_estadisticas_modelo():
 
 @app.get("/api/versus", dependencies=[Depends(security_dependency)])
 def obtener_versus_ml_dl(request: Request, sample: int = 250, refresh: int = 0,
-                         zona: str | None = None):
+                         zona: str | None = None, cliente_id: int | None = None):
     """
     Benchmark reproducible ML clásico vs Deep Learning (Taller 2).
 
@@ -442,16 +442,27 @@ def obtener_versus_ml_dl(request: Request, sample: int = 250, refresh: int = 0,
     cliente). El baseline ML se reentrena sin esas compras; el checkpoint
     Attention-GRU se carga desde models/modelo_sophia_final.pt.
 
-    `zona` acota la evaluación a una zona comercial, de modo que el resultado
-    que se muestra tras una simulación corresponda a la cartera analizada.
+    `zona` acota la evaluación a una zona comercial y `cliente_id` incorpora el
+    cliente simulado (su holdout y su zona real tienen prioridad), de modo que
+    el resultado corresponda al contexto ejecutado en la simulación.
     """
+    if cliente_id is not None and cliente_id < 0:
+        raise HTTPException(status_code=400, detail="ID de cliente inválido")
+
     try:
         from ml_engine.versus_engine import evaluar_versus
     except ImportError:  # pragma: no cover - depende del PYTHONPATH
         from src_py.ml_engine.versus_engine import evaluar_versus
 
     try:
-        resultado = evaluar_versus(sample, force_refresh=bool(refresh), zona=zona)
+        resultado = evaluar_versus(
+            sample,
+            force_refresh=bool(refresh),
+            zona=zona,
+            cliente_id=cliente_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Error al calcular el versus ML/DL: {str(exc)}")
 
@@ -469,6 +480,11 @@ def obtener_versus_ml_dl(request: Request, sample: int = 250, refresh: int = 0,
             "accion": "benchmark_ml_vs_dl",
             "muestra_solicitada": int(sample),
             "zona": (zona or "").strip().upper() or None,
+            "cliente_id": cliente_id,
+            "ambito": resultado.get("contexto", {}).get("ambito"),
+            "cliente_evaluado": resultado.get("cliente", {}).get("evaluado")
+            if isinstance(resultado.get("cliente"), dict)
+            else False,
             "clientes_evaluados": resultado.get("dataset", {}).get("clientes_evaluados"),
             "cache": resultado.get("cache"),
         },

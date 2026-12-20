@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  BarChart3,
   BrainCircuit,
   CheckCircle2,
   Clock,
@@ -16,6 +15,7 @@ import {
   ShieldCheck,
   Target,
   Trophy,
+  User,
   Zap
 } from 'lucide-react'
 import { fetchWithAuth } from '../lib/apiClient'
@@ -51,6 +51,8 @@ interface Veredicto {
   ganador_calidad: 'ml' | 'dl' | 'empate'
   ganador_operacion: 'ml' | 'dl' | 'empate'
   victorias: { ml: number; dl: number }
+  mas_eficiente?: 'ml' | 'dl' | 'empate'
+  titulo_eficiencia?: string
 }
 
 interface Escenario {
@@ -64,19 +66,85 @@ interface Escenario {
   veredicto?: Veredicto
 }
 
+interface DetalleMl {
+  producto: string
+  score: number
+  motor: string
+}
+
+interface ClienteMl {
+  top5: string[]
+  detalle: DetalleMl[]
+  hit: boolean
+  posicion: number | null
+  ndcg: number
+  precision: number
+}
+
+interface ClienteDl {
+  disponible: boolean
+  motivo?: string | null
+  top5?: string[]
+  hit?: boolean
+  posicion?: number | null
+  ndcg?: number
+  precision?: number
+  confianza_pct?: number | null
+  en_vocabulario?: boolean
+}
+
+interface ClienteResultado {
+  cliente_id: number
+  nombre: string | null
+  zona: string | null
+  evaluado: boolean
+  motivo?: string
+  historial_compras?: number
+  historial_modelo?: number
+  producto_objetivo?: string
+  es_recompra?: boolean
+  en_vocabulario_dl?: boolean
+  ml?: ClienteMl
+  dl?: ClienteDl | null
+  ganador?: 'ml' | 'dl' | 'empate'
+  detalle?: string
+}
+
+interface Contexto {
+  tipo: 'cliente_zona' | 'zona' | 'global'
+  ambito: 'zona' | 'global'
+  zona_solicitada: string | null
+  zona_efectiva: string | null
+  zona_cliente: string | null
+  cliente_id: number | null
+  cliente_nombre: string | null
+  cliente_evaluado: boolean
+  motivo_cliente: string | null
+  ajuste_zona: 'exacta' | 'aproximada' | 'global' | 'cliente'
+  motivo_ajuste_zona: string | null
+}
+
 interface VersusData {
   generado_en: string
   cache: boolean
+  contexto: Contexto
+  cliente: ClienteResultado | null
   dataset: {
     zona: string | null
     zona_solicitada: string | null
-    ajuste_zona: 'exacta' | 'aproximada' | 'global'
+    ajuste_zona: 'exacta' | 'aproximada' | 'global' | 'cliente'
+    motivo_ajuste_zona?: string | null
+    ambito: 'zona' | 'global'
     compras: number
     clientes: number
     productos: number
     clientes_evaluados: number
     clientes_en_vocabulario_dl: number
     recompra_pct: number
+    cliente_id?: number | null
+    cliente_nombre?: string | null
+    cliente_zona?: string | null
+    cliente_evaluado?: boolean
   }
   protocolo: { k: number; nota: string }
   modelos: {
@@ -92,6 +160,7 @@ interface VersusData {
     }
   }
   escenarios: Record<string, Escenario>
+  veredicto?: Veredicto
 }
 
 const fmtPct = (valor: number | null | undefined) =>
@@ -99,6 +168,23 @@ const fmtPct = (valor: number | null | undefined) =>
 
 const fmtNum = (valor: number | null | undefined) =>
   valor === null || valor === undefined ? '—' : valor.toLocaleString('es-PE')
+
+const fmtMs = (valor: number | null | undefined) =>
+  valor === null || valor === undefined ? '—' : valor < 1 ? `${valor.toFixed(2)} ms` : `${valor.toFixed(1)} ms`
+
+const fmtKb = (valor: number | null | undefined) =>
+  valor === null || valor === undefined
+    ? '—'
+    : valor >= 1024
+      ? `${(valor / 1024).toFixed(1)} MB`
+      : `${valor.toFixed(1)} KB`
+
+function motorCorto(motor: string) {
+  if (motor.includes('Apriori')) return 'Apriori'
+  if (motor.includes('K-Means')) return 'K-Means'
+  if (motor.includes('Contenido')) return 'Contenido'
+  return motor
+}
 
 function WinnerBadge({ ganador }: { ganador: 'ml' | 'dl' | 'empate' }) {
   if (ganador === 'empate') {
@@ -123,16 +209,34 @@ function WinnerBadge({ ganador }: { ganador: 'ml' | 'dl' | 'empate' }) {
   )
 }
 
+function HitBadge({ hit, posicion }: { hit: boolean; posicion?: number | null }) {
+  if (!hit) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
+        Sin acierto
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+      <CheckCircle2 className="w-2.5 h-2.5" />
+      Acierto{posicion ? ` · #${posicion}` : ''}
+    </span>
+  )
+}
+
 interface VersusPanelProps {
-  /** Zona comercial seleccionada en los filtros de cartera. */
+  /** Zona comercial del contexto simulado. */
   zona: string
+  /** Identificador del cliente simulado en el histórico de ventas. */
+  clienteId?: number | null
   /** Nombre de la institución simulada, solo para contextualizar el encabezado. */
   cliente?: string
   /** Se activa cuando ya existe un resultado de simulación. */
   activo: boolean
 }
 
-export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps) {
+export default function VersusPanel({ zona, clienteId, cliente, activo }: VersusPanelProps) {
   const [data, setData] = useState<VersusData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -158,6 +262,7 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
       try {
         const params = new URLSearchParams({ sample: '250' })
         if (zona) params.set('zona', zona)
+        if (clienteId !== null && clienteId !== undefined) params.set('cliente_id', String(clienteId))
         if (forzar) params.set('refresh', '1')
 
         const respuesta = await fetchWithAuth(`/api/model/versus?${params.toString()}`, {
@@ -187,14 +292,14 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
         if (!controller.signal.aborted) setLoading(false)
       }
     },
-    [activo, zona]
+    [activo, zona, clienteId]
   )
 
   useEffect(() => {
     if (!activo) return
     cargar(false)
     return () => abortRef.current?.abort()
-  }, [activo, zona, cargar])
+  }, [activo, zona, clienteId, cargar])
 
   // Sin resultado de simulación no se muestra nada: el versus es parte del
   // entregable de la simulación, no un módulo que ocupe espacio antes de ella.
@@ -202,7 +307,29 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
 
   const esc = data?.escenarios?.[escenario]
   const dlDisponible = Boolean(data?.modelos?.dl?.disponible)
-  const archivo = `zona ${zona || 'global'}`
+  const archivo = clienteId !== null && clienteId !== undefined
+    ? `cliente ${clienteId}${zona ? ` · ${zona}` : ''}`
+    : zona
+      ? `zona ${zona}`
+      : 'contexto global'
+  const clienteData = data?.cliente || null
+  const nombreCliente =
+    clienteData?.nombre ||
+    cliente ||
+    data?.contexto?.cliente_nombre ||
+    (clienteId !== null && clienteId !== undefined ? `Cliente #${clienteId}` : undefined)
+  const ambitoCohorte = data?.contexto?.ambito === 'zona'
+    ? `zona ${data?.contexto?.zona_efectiva || zona || ''}`.trim()
+    : 'contexto global de respaldo'
+  const avisoContexto =
+    data?.contexto?.motivo_ajuste_zona ||
+    (data?.contexto?.ajuste_zona && data.contexto.ajuste_zona !== 'exacta'
+      ? data.contexto.ajuste_zona === 'aproximada'
+        ? `El selector usa "${data.dataset.zona_solicitada}"; el benchmark se calculó con la zona base ${data.dataset.zona}.`
+        : data.contexto.ajuste_zona === 'global'
+          ? `Aún no hay compras registradas para "${data.dataset.zona_solicitada}"; se muestra la evaluación global del modelo.`
+          : `La zona solicitada "${data.contexto.zona_solicitada}" no coincide con la zona del cliente (${data.contexto.zona_cliente || 'sin zona'}); se prioriza la zona del cliente simulado.`
+      : null)
 
   return (
     <section className="bg-white dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 rounded-3xl shadow-sm overflow-hidden animate-fadeIn">
@@ -221,8 +348,8 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
                 Machine Learning clásico <span className="text-neutral-400 dark:text-neutral-600">vs</span> Deep Learning
               </h3>
               <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                Calculado sobre el mismo holdout de {cliente ? `${cliente} · ` : ''}
-                {zona ? `zona ${zona}` : 'todas las zonas'}.
+                Evaluación contextual de {nombreCliente ? `${nombreCliente} · ` : ''}
+                {data?.contexto?.zona_cliente ? `zona ${data.contexto.zona_cliente}` : zona ? `zona ${zona}` : 'el contexto seleccionado'}.
               </p>
             </div>
           </div>
@@ -245,7 +372,7 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
           <Loader2 className="w-6 h-6 text-sophia-blue animate-spin flex-shrink-0" />
           <div>
             <p className="text-sm font-bold text-neutral-800 dark:text-neutral-200">
-              Calculando el benchmark de la zona…
+              Calculando el versus del cliente y su zona…
             </p>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
               La primera vez entrena Apriori + K-Means y carga el checkpoint Attention-GRU; luego queda en caché.
@@ -281,13 +408,223 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
             </p>
           )}
 
-          {data.dataset.zona_solicitada && data.dataset.ajuste_zona !== 'exacta' && (
+          {avisoContexto && (
             <p className="text-[11px] text-neutral-500 dark:text-neutral-400 bg-neutral-100/70 dark:bg-neutral-950/40 border border-neutral-200 dark:border-neutral-800 rounded-xl px-3 py-2">
-              {data.dataset.ajuste_zona === 'aproximada'
-                ? `El selector usa "${data.dataset.zona_solicitada}"; el benchmark se calculó con la zona base ${data.dataset.zona}.`
-                : `Aún no hay compras registradas para "${data.dataset.zona_solicitada}"; se muestra la evaluación global del modelo.`}
+              {avisoContexto}
             </p>
           )}
+
+          {/* Evaluación individual del cliente simulado */}
+          {(clienteData || (clienteId !== null && clienteId !== undefined)) && (
+            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-950/40 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-sophia-blue/10 border border-sophia-blue/20 text-sophia-blue flex items-center justify-center flex-shrink-0">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] uppercase tracking-[0.2em] font-black text-sophia-blue dark:text-sophia-blue-300">
+                      Cliente simulado · holdout individual
+                    </p>
+                    <h4 className="text-sm font-black text-neutral-900 dark:text-white truncate">
+                      {nombreCliente || 'Cliente no identificado'}
+                      {clienteData?.cliente_id !== undefined && (
+                        <span className="ml-1.5 text-[10px] font-bold text-neutral-400 dark:text-neutral-500">
+                          #{clienteData.cliente_id}
+                        </span>
+                      )}
+                    </h4>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                      {clienteData?.zona ? `Zona ${clienteData.zona}` : 'Zona no disponible en el histórico'}
+                      {clienteData?.evaluado && clienteData.historial_compras !== undefined
+                        ? ` · ${clienteData.historial_compras} compra(s) en el histórico (${clienteData.historial_modelo} para el modelo)`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+                {clienteData?.evaluado ? (
+                  <span className="inline-flex items-center gap-1 self-start px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Evaluado
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 self-start px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                    <AlertTriangle className="w-3 h-3" />
+                    Sin holdout individual
+                  </span>
+                )}
+              </div>
+
+              {clienteData?.evaluado ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300">
+                      <Target className="w-3 h-3 text-sophia-blue" />
+                      Objetivo (última compra):{' '}
+                      <strong className="text-neutral-900 dark:text-white font-black">
+                        {clienteData.producto_objetivo || '—'}
+                      </strong>
+                    </span>
+                    <span
+                      className={`inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border ${
+                        clienteData.es_recompra
+                          ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                          : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                      }`}
+                    >
+                      {clienteData.es_recompra ? 'Recompra' : 'Producto nuevo'}
+                    </span>
+                    {clienteData.en_vocabulario_dl !== undefined && (
+                      <span className="inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-500 dark:text-neutral-400">
+                        {clienteData.en_vocabulario_dl ? 'En vocabulario DL' : 'Fuera del vocabulario DL'}
+                      </span>
+                    )}
+                  </div>
+
+                  {clienteData.ganador && (
+                    <div className="rounded-xl border border-sophia-blue/20 dark:border-sophia-blue/30 bg-sophia-blue/5 p-3 flex items-start gap-2.5">
+                      <Trophy className="w-4 h-4 text-sophia-blue flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-[11px] font-black text-neutral-900 dark:text-white">
+                            Ganador sobre el holdout del cliente
+                          </p>
+                          <WinnerBadge ganador={clienteData.ganador} />
+                        </div>
+                        <p className="text-[11px] text-neutral-600 dark:text-neutral-300 mt-1 leading-relaxed">
+                          {clienteData.detalle}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Top-5 ML clásico */}
+                    <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/60 p-3.5">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-sophia-blue dark:text-sophia-blue-300">
+                          ML clásico · Top-5
+                        </p>
+                        <HitBadge hit={Boolean(clienteData.ml?.hit)} posicion={clienteData.ml?.posicion} />
+                      </div>
+                      <p className="text-[10px] text-neutral-500 dark:text-neutral-400 mb-2.5 tabular-nums">
+                        NDCG@5 {clienteData.ml?.ndcg !== undefined ? clienteData.ml.ndcg.toFixed(3) : '—'} · Precision@5{' '}
+                        {fmtPct(clienteData.ml?.precision)}
+                      </p>
+                      {(clienteData.ml?.top5 || []).length > 0 ? (
+                        <ol className="space-y-1.5">
+                          {(clienteData.ml?.top5 || []).map((producto, indice) => {
+                            const detalle = clienteData.ml?.detalle?.[indice]
+                            const esObjetivo = producto === clienteData.producto_objetivo
+                            return (
+                              <li
+                                key={`${producto}-${indice}`}
+                                className={`flex items-center gap-2 text-[11px] rounded-lg px-2 py-1.5 ${
+                                  esObjetivo
+                                    ? 'bg-emerald-500/10 border border-emerald-500/20'
+                                    : 'bg-neutral-50 dark:bg-neutral-950/40'
+                                }`}
+                              >
+                                <span className="w-4 text-center text-[9px] font-black text-neutral-400">
+                                  {indice + 1}
+                                </span>
+                                <span className="font-bold text-neutral-800 dark:text-neutral-100 truncate flex-1">
+                                  {producto}
+                                </span>
+                                {detalle && (
+                                  <span className="text-[9px] font-bold text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+                                    {motorCorto(detalle.motor)} · {detalle.score.toFixed(2)}
+                                  </span>
+                                )}
+                              </li>
+                            )
+                          })}
+                        </ol>
+                      ) : (
+                        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          Sin recomendaciones para este cliente.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Top-5 Deep Learning */}
+                    <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/60 p-3.5">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-violet-600 dark:text-violet-300">
+                          Deep Learning · Top-5
+                        </p>
+                        {clienteData.dl?.disponible && (
+                          <HitBadge hit={Boolean(clienteData.dl.hit)} posicion={clienteData.dl.posicion} />
+                        )}
+                      </div>
+                      {clienteData.dl?.disponible ? (
+                        <>
+                          <p className="text-[10px] text-neutral-500 dark:text-neutral-400 mb-2.5 tabular-nums">
+                            NDCG@5 {clienteData.dl.ndcg !== undefined ? clienteData.dl.ndcg.toFixed(3) : '—'}
+                            {clienteData.dl.confianza_pct !== null && clienteData.dl.confianza_pct !== undefined
+                              ? ` · Confianza ${clienteData.dl.confianza_pct.toFixed(1)}%`
+                              : ''}
+                          </p>
+                          {(clienteData.dl.top5 || []).length > 0 ? (
+                            <ol className="space-y-1.5">
+                              {(clienteData.dl.top5 || []).map((producto, indice) => {
+                                const esObjetivo = producto === clienteData.producto_objetivo
+                                return (
+                                  <li
+                                    key={`${producto}-${indice}`}
+                                    className={`flex items-center gap-2 text-[11px] rounded-lg px-2 py-1.5 ${
+                                      esObjetivo
+                                        ? 'bg-emerald-500/10 border border-emerald-500/20'
+                                        : 'bg-neutral-50 dark:bg-neutral-950/40'
+                                    }`}
+                                  >
+                                    <span className="w-4 text-center text-[9px] font-black text-neutral-400">
+                                      {indice + 1}
+                                    </span>
+                                    <span className="font-bold text-neutral-800 dark:text-neutral-100 truncate flex-1">
+                                      {producto}
+                                    </span>
+                                  </li>
+                                )
+                              })}
+                            </ol>
+                          ) : (
+                            <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                              Sin recomendaciones para este cliente.
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                          {clienteData.dl?.motivo || 'Deep Learning no disponible para este cliente.'}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 leading-relaxed">
+                  {clienteData?.motivo ||
+                    'El cliente no tiene historial suficiente para reservar una última compra como holdout. Las métricas de abajo corresponden a la cartera del contexto.'}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Cohorte de la zona/clínica */}
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 pt-1">
+            <div>
+              <p className="text-[9px] uppercase tracking-[0.2em] font-black text-neutral-400 dark:text-neutral-500">
+                Cohorte del contexto
+              </p>
+              <h4 className="text-sm font-black text-neutral-900 dark:text-white">
+                Cartera evaluada · {ambitoCohorte}
+              </h4>
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                {data.dataset.clientes_evaluados} cliente(s) evaluado(s) sobre el mismo holdout de última compra.
+              </p>
+            </div>
+          </div>
 
           {/* Escenarios */}
           <div className="flex flex-wrap gap-2">
@@ -365,12 +702,18 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
                 })}
               </div>
 
-              {/* Veredicto */}
+              {/* Veredicto de la cohorte */}
               {esc.veredicto && (
                 <div className="rounded-2xl border border-sophia-blue/20 dark:border-sophia-blue/30 bg-sophia-blue/5 p-4 flex items-start gap-3">
                   <Trophy className="w-4 h-4 text-sophia-blue flex-shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <p className="text-xs font-black text-neutral-900 dark:text-white">{esc.veredicto.titulo}</p>
+                    {esc.veredicto.titulo_eficiencia && (
+                      <p className="text-[11px] font-black text-sophia-blue dark:text-sophia-blue-300 mt-1 flex items-center gap-1.5">
+                        <Zap className="w-3 h-3 flex-shrink-0" />
+                        {esc.veredicto.titulo_eficiencia}
+                      </p>
+                    )}
                     <p className="text-[11px] text-neutral-600 dark:text-neutral-300 mt-1 leading-relaxed">
                       {esc.veredicto.detalle}
                     </p>
@@ -388,7 +731,7 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
                     valor: `${fmtNum(data.dataset.clientes_en_vocabulario_dl)} / ${fmtNum(data.dataset.clientes_evaluados)}`
                   },
                   { icono: RefreshCw, etiqueta: 'Recompras en test', valor: `${data.dataset.recompra_pct}%` },
-                  { icono: Layers, etiqueta: 'Productos de la zona', valor: fmtNum(data.dataset.productos) }
+                  { icono: Layers, etiqueta: 'Productos del contexto', valor: fmtNum(data.dataset.productos) }
                 ].map((item) => (
                   <div key={item.etiqueta} className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
                     <item.icono className="w-3.5 h-3.5 text-neutral-400 mb-1" />
@@ -405,16 +748,14 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
                   {
                     icono: Zap,
                     etiqueta: 'Latencia (por cliente)',
-                    ml: `${data.modelos.ml.operacion.inferencia_ms.toFixed(2)} ms`,
-                    dl: data.modelos.dl.operacion ? `${data.modelos.dl.operacion.inferencia_ms.toFixed(2)} ms` : '—'
+                    ml: fmtMs(data.modelos.ml.operacion.inferencia_ms),
+                    dl: data.modelos.dl.operacion ? fmtMs(data.modelos.dl.operacion.inferencia_ms) : '—'
                   },
                   {
                     icono: HardDrive,
                     etiqueta: 'Artefacto',
-                    ml: data.modelos.ml.operacion.tamano_kb >= 1024
-                      ? `${(data.modelos.ml.operacion.tamano_kb / 1024).toFixed(1)} MB`
-                      : `${data.modelos.ml.operacion.tamano_kb.toFixed(1)} KB`,
-                    dl: data.modelos.dl.operacion ? `${data.modelos.dl.operacion.tamano_kb.toFixed(0)} KB` : '—'
+                    ml: fmtKb(data.modelos.ml.operacion.tamano_kb),
+                    dl: data.modelos.dl.operacion ? fmtKb(data.modelos.dl.operacion.tamano_kb) : '—'
                   },
                   {
                     icono: Clock,
@@ -456,18 +797,11 @@ export default function VersusPanel({ zona, cliente, activo }: VersusPanelProps)
                 </p>
               </details>
 
-              {/* Enlace a la vista completa */}
-              <div className="flex items-center justify-between gap-2 pt-1">
+              {/* Pie de la evaluación */}
+              <div className="pt-1">
                 <p className="text-[10px] text-neutral-400 dark:text-neutral-600">
-                  {esc.clientes} clientes de la zona · muestra máxima 250
+                  {esc.clientes} clientes evaluados en {ambitoCohorte} · muestra máxima 250
                 </p>
-                <a
-                  href="/app/versus"
-                  className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-sophia-blue hover:underline"
-                >
-                  <BarChart3 className="w-3 h-3" />
-                  Ver comparativa completa
-                </a>
               </div>
             </>
           )}

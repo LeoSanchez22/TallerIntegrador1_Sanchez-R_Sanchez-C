@@ -1,3 +1,4 @@
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -10,15 +11,29 @@ from ml_engine.versus_engine import DEFAULT_SAMPLE, evaluar_versus  # noqa: E402
 
 
 def main() -> int:
-    argumento = sys.argv[1] if len(sys.argv) > 1 else str(DEFAULT_SAMPLE)
-    zona = sys.argv[2] if len(sys.argv) > 2 else None
-    try:
-        sample = int(argumento)
-    except ValueError:
-        sample = DEFAULT_SAMPLE
+    parser = argparse.ArgumentParser(description="Benchmark ML clásico vs Deep Learning")
+    parser.add_argument("sample", nargs="?", default=str(DEFAULT_SAMPLE))
+    parser.add_argument("zona_legacy", nargs="?", default=None)
+    parser.add_argument("--zona", dest="zona", default=None)
+    parser.add_argument("--cliente-id", dest="cliente_id", default=None)
+    args = parser.parse_args()
 
     try:
-        resultado = evaluar_versus(sample, zona=zona)
+        sample = int(args.sample)
+    except (TypeError, ValueError):
+        sample = DEFAULT_SAMPLE
+
+    zona = args.zona if args.zona is not None else args.zona_legacy
+    cliente_id = None
+    if args.cliente_id is not None and str(args.cliente_id).strip() != "":
+        try:
+            cliente_id = int(args.cliente_id)
+        except (TypeError, ValueError):
+            print(json.dumps({"error": "El identificador de cliente debe ser un entero."}, ensure_ascii=False))
+            return 1
+
+    try:
+        resultado = evaluar_versus(sample, zona=zona, cliente_id=cliente_id)
     except Exception as exc:  # pragma: no cover - depende del entorno
         print(json.dumps({"error": str(exc)}, ensure_ascii=False))
         return 1

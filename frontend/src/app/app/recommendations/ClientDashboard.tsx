@@ -1042,11 +1042,13 @@ export default function ClientDashboard({ initialData }: { initialData: any[] })
                 )}
 
                 {/* VERSUS DEL MODELO · Machine Learning clásico vs Deep Learning.
-                    Se calcula con la zona seleccionada y solo para Admin General. */}
+                    Se activa tras la simulación y evalúa al cliente simulado y su
+                    zona; reservado al Admin General (RF-11). */}
                 <VersusPanel
-                  zona={selectedZona}
-                  cliente={clientesDeZona.find((c) => c.id === selectedCliente)?.name}
-                  activo={isAdminGeneral}
+                  zona={proyeccionData.zona || selectedZona}
+                  clienteId={proyeccionData.clienteId ?? selectedCliente}
+                  cliente={clientesDeZona.find((c) => c.id === (proyeccionData.clienteId ?? selectedCliente))?.name}
+                  activo={isAdminGeneral && Boolean(proyeccionData)}
                 />
 
                 {/* FORECASTING: VENTAS VS PREDICCIÓN */}

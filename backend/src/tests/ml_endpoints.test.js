@@ -179,3 +179,33 @@ test('ID-UT-21 (RF-11): El benchmark ML vs Deep Learning esta reservado al Admin
   const body = await res.json()
   assert.strictEqual(body.error, 'Acceso denegado')
 })
+
+test('ID-UT-22: Validacion de cliente_id no numerico en el versus ML/DL', async () => {
+  const res = await app.request('/api/model/versus?sample=10&cliente_id=abc', {
+    headers: { 'Authorization': validAuthHeader }
+  })
+
+  assert.strictEqual(res.status, 400)
+  const body = await res.json()
+  assert.strictEqual(body.error, 'Cliente inválido')
+})
+
+test('ID-UT-23: Validacion de cliente_id negativo en el versus ML/DL', async () => {
+  const res = await app.request('/api/model/versus?sample=10&cliente_id=-54', {
+    headers: { 'Authorization': validAuthHeader }
+  })
+
+  assert.strictEqual(res.status, 400)
+  const body = await res.json()
+  assert.strictEqual(body.error, 'Cliente inválido')
+})
+
+test('ID-UT-24: Validacion de zona con caracteres no permitidos en el versus ML/DL', async () => {
+  const res = await app.request('/api/model/versus?sample=10&zona=TRUJILLO%21', {
+    headers: { 'Authorization': validAuthHeader }
+  })
+
+  assert.strictEqual(res.status, 400)
+  const body = await res.json()
+  assert.strictEqual(body.error, 'Zona inválida')
+})
