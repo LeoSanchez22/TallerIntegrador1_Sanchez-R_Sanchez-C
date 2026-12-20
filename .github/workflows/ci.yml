@@ -7,6 +7,7 @@ on:
       - develop
       - develo
       - development
+      - tesis2
       - taller2
       - feature/taller2
       - feature/presentación-taller2
@@ -18,6 +19,7 @@ on:
       - develop
       - develo
       - development
+      - tesis2
       - taller2
       - feature/taller2
       - feature/presentación-taller2
@@ -119,33 +121,37 @@ jobs:
             
             # Determinar entorno según la rama.
             #
-            # Desde la migración a Namecheap, el subdominio tallerintegrador1 se
-            # dio de baja y su lugar lo ocupa tesis2. El despliegue principal
-            # (/var/www/g2-diegoleo, puertos 5007/5008/8000) publica la app
-            # completa en tesis2.diegoproyectos.me.
-            #
-            # El despliegue de taller2 conserva su propio directorio, puertos y
-            # procesos PM2: solo se actualiza con las ramas taller2, de modo que
-            # los cambios publicados en tesis2 nunca lo afectan.
-            if [ "$BRANCH" = "taller2" ] || [ "$BRANCH" = "feature/taller2" ]; then
-                TARGET_DIR="/var/www/g2-diegoleo/taller2"
-                PM2_BACKEND="taller2-backend"
-                PM2_FASTAPI="taller2-fastapi"
-                PM2_FRONTEND="taller2-frontend"
-                PORT_BACKEND=5017
-                PORT_FASTAPI=8001
-                PORT_FRONTEND=5018
-                APP_LABEL="TALLER 2 (taller2.diegoproyectos.me)"
-            else
-                TARGET_DIR="/var/www/g2-diegoleo"
-                PM2_BACKEND="sophia-backend"
-                PM2_FASTAPI="sophia-fastapi"
-                PM2_FRONTEND="sophia-frontend"
-                PORT_BACKEND=5007
-                PORT_FASTAPI=8000
-                PORT_FRONTEND=5008
-                APP_LABEL="TESIS 2 (tesis2.diegoproyectos.me)"
-            fi
+            # La rama tesis2 publica el despliegue principal (antes
+            # tallerintegrador1) en tesis2.diegoproyectos.me.
+            # Las ramas de Taller 2 conservan su propio directorio, puertos y
+            # procesos PM2: solo se actualizan con esas ramas, de modo que los
+            # cambios de tesis2 nunca afectan a taller2 (y viceversa).
+            case "$BRANCH" in
+                tesis2)
+                    TARGET_DIR="/var/www/g2-diegoleo"
+                    PM2_BACKEND="sophia-backend"
+                    PM2_FASTAPI="sophia-fastapi"
+                    PM2_FRONTEND="sophia-frontend"
+                    PORT_BACKEND=5007
+                    PORT_FASTAPI=8000
+                    PORT_FRONTEND=5008
+                    APP_LABEL="TESIS 2 (tesis2.diegoproyectos.me)"
+                    ;;
+                taller2|feature/taller2|feature/presentaci*-taller2)
+                    TARGET_DIR="/var/www/g2-diegoleo/taller2"
+                    PM2_BACKEND="taller2-backend"
+                    PM2_FASTAPI="taller2-fastapi"
+                    PM2_FRONTEND="taller2-frontend"
+                    PORT_BACKEND=5017
+                    PORT_FASTAPI=8001
+                    PORT_FRONTEND=5018
+                    APP_LABEL="TALLER 2 (taller2.diegoproyectos.me)"
+                    ;;
+                *)
+                    echo "La rama $BRANCH no tiene entorno de despliegue; se omite el despliegue."
+                    exit 0
+                    ;;
+            esac
             
             echo "Entorno: $APP_LABEL"
             echo "Directorio Destino: $TARGET_DIR"

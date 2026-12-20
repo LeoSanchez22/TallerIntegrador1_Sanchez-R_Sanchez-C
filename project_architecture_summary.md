@@ -13,9 +13,9 @@ flowchart TD
     Client(["Clientes: Ventas & Administradores"]) -->|HTTPS :5002| Nginx["Nginx Reverse Proxy\n(SNI + SSL Let's Encrypt)"]
 
     subgraph VPS ["VPS Ubuntu 24.04 (PM2 Runtime)"]
-        Nginx -->|/ (HTML/RSC)| Frontend["Frontend (Next.js 15)\nTaller 1: :5008 | Taller 2: :5018"]
-        Nginx -->|/api/* & /model/*| Backend["Backend (Hono.js / Node.js)\nTaller 1: :5007 | Taller 2: :5017"]
-        Backend -->|REST / HTTP| FastAPI["Microservicio ML (Python / FastAPI)\nTaller 1: :8000 | Taller 2: :8001"]
+        Nginx -->|/ (HTML/RSC)| Frontend["Frontend (Next.js 15)\nTesis 2: :5008 | Taller 2: :5018"]
+        Nginx -->|/api/* & /model/*| Backend["Backend (Hono.js / Node.js)\nTesis 2: :5007 | Taller 2: :5017"]
+        Backend -->|REST / HTTP| FastAPI["Microservicio ML (Python / FastAPI)\nTesis 2: :8000 | Taller 2: :8001"]
         Backend -.->|Fallback CLI| PredictCLI["src_py/predict.py"]
     end
 
@@ -69,12 +69,12 @@ flowchart TD
 
 ## 3. Topología de Despliegue en VPS
 
-La infraestructura corre en paralelo para dos entornos aislados:
+La infraestructura corre en paralelo para dos entornos aislados. El subdominio `tallerintegrador1` fue reemplazado por `tesis2`: el despliegue principal conserva directorio, puertos y procesos PM2, pero ahora se publica en `tesis2.diegoproyectos.me`.
 
-| Componente | Taller Integrador 1 (develop) | Taller 2 (feature/presentación-taller2) |
+| Componente | Tesis 2 (rama `tesis2`; antes Taller Integrador 1) | Taller 2 (feature/presentación-taller2) |
 | :--- | :--- | :--- |
 | **Directorio** | `/var/www/g2-diegoleo` | `/var/www/g2-diegoleo/taller2` |
-| **Dominio** | `tallerintegrador1.diegoproyectos.me` | `taller2.diegoproyectos.me` |
+| **Dominio** | `tesis2.diegoproyectos.me` | `taller2.diegoproyectos.me` |
 | **Puerto Frontend** | `5008` (PM2: `sophia-frontend`) | `5018` (PM2: `taller2-frontend`) |
 | **Puerto Backend** | `5007` (PM2: `sophia-backend`) | `5017` (PM2: `taller2-backend`) |
 | **Puerto FastAPI** | `8000` (PM2: `sophia-fastapi`) | `8001` (PM2: `taller2-fastapi`) |
